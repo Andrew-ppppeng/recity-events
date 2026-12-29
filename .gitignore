@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.cache/
+.wrangler/
+wrangler.jsonc
+.env*
+.dev.vars*
+*.local
+*.log
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+public/events/ocr/
+scripts/sources/imports/
+*.sqlite*
+*.zip

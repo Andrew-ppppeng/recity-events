@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ReCity · 社媒线索核对</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f3;color:#173d3d;font:15px/1.55 system-ui,sans-serif}main{max-width:1090px;margin:4vh auto;padding:0 18px}
+header,nav,.pair{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+h1{font-size:24px}h2{font-size:19px;margin:0 0 10px}p,small{color:#526d69}
+section{display:grid;grid-template-columns:1.12fr 1fr;gap:20px;align-items:start}
+article{background:white;padding:20px;border-radius:16px;box-shadow:0 3px 10px #2341}
+button,select,input,textarea{font:inherit;border:1px solid #d6e1dd;background:white;color:inherit;border-radius:8px;padding:9px;max-width:100%}
+button,a{cursor:pointer}button:hover,a:hover{color:#00765f;background:#e2f3ed}
+input,textarea,label{width:100%;display:block}label{margin-bottom:12px;font-size:14px;font-weight:600}input,textarea,select{font-weight:400;margin-top:4px}
+.pair label{flex:1;min-width:120px}.pair select{display:block;width:100%}
+#rows{max-height:66vh;overflow:auto}#rows>div{border-bottom:1px solid #e1ebe6;padding:14px 0}
+#rows button{border:none;padding:4px;text-align:left;display:block;font-weight:600;width:100%;overflow-wrap:anywhere}
+small,a{font-size:13px}a{color:#147662}
+.primary{color:white;background:#115b53;padding:10px 20px;border:none}output{display:block;color:#116453;padding:6px}
+@media(max-width:750px){section{display:block}article{margin-bottom:16px}#rows{max-height:34vh}}
+</style>
+<main>
+<header><h1>ReCity　社媒线索核对</h1><button class="primary" id="save">导出已核实活动</button></header>
+<p>在本机整理公众号、抖音和小红书分享。点击线索标题填入表单，核实后导出 JSONL，放入 scripts/sources/imports 再刷新地图。未导出的编辑仅保留在当前页面。</p>
+<section><article>
+<nav><h2 id="count"></h2><select id="filter" aria-label="来源"><option value="">全部来源</option><option>微信公众号</option><option>抖音</option><option>小红书</option></select></nav>
+<div id="rows"></div>
+</article>
+<article id="editor">
+<h2>核对活动</h2>
+<label>粘贴分享文案与链接<textarea rows="3" id="paste" placeholder="支持 mp.weixin.qq.com、douyin.com、小红书笔记和 xhslink.com 分享链接"></textarea></label>
+<button id="parse">提取日期和场馆</button> <button id="clear">清空</button>
+<output id="message" aria-live="polite"></output>
+<form id="form">
+<label>来源链接<input id="url" type="url" required></label>
+<label>活动名称<input required id="title"></label>
+<div class="pair"><label>城市<select id="city"><option value="bj">北京</option><option value="dl">大理</option></select></label>
+<label>类别<select id="kind"><option>展览</option><option>演出</option><option>市集</option><option>节庆</option><option>户外</option><option>体验</option></select></label></div>
+<label>已定位场馆<select id="venue" required style="width:100%"></select></label>
+<div class="pair"><label>开始日期<input id="start" type="date" required></label><label>结束日期<input id="end" type="date" required></label></div>
+<label>票价（可选）<input id="price"></label>
+<label>简述及核对说明<textarea required rows="2" id="desc"></textarea></label>
+<button class="primary">确认日期、地点并加入导出</button>
+</form><output id="saved" aria-live="polite"></output>
+</article></section>
+</main>
+<script>
+const data=/*data*/null, by=id=>document.getElementById(id), queue=new Map();
+const {candidates,venues}=data;
+function listing(){
+ const leads=candidates.filter(x=>!by("filter").value||by("filter").value===x.source);
+ by("count").textContent="待核对 · "+leads.length;
+ by("rows").replaceChildren();
+ for(const lead of leads){
+  const div=document.createElement("div"),link=document.createElement("a"),button=document.createElement("button"),note=document.createElement("small");
+  button.textContent=lead.title||"无标题分享";button.onclick=()=>{by("paste").value=lead.title+" "+lead.url;parse();by("editor").scrollIntoView({block:"nearest"})};
+  link.href=lead.url;link.target="_blank";link.rel="noreferrer";link.textContent=lead.source+" ↗";
+  note.textContent="　"+[...lead.dates,...lead.places.map(x=>x[1])].join(" · ");
+  div.append(button,link,note);by("rows").append(div);
+ }
+}
+function options(){
+  by("venue").replaceChildren(new Option("选择场馆",""),...Object.keys(venues[by("city").value]).sort((a,b)=>a.localeCompare(b,"zh")).map(v=>new Option(v,v)));
+}
+function parse(){
+ const text=by("paste").value.trim();by("form").reset();options();
+ const url=text.match(/https?:\/\/[\w.-]+\/[\x21-\x7e]+/)?.[0].replace(/^http:/,"https:")||"";
+ by("url").value=url;
+ by("title").value=text.replace(/https?:\/\/\S+/g,"").trim().split("\n")[0].slice(0,90);
+ const dates=[...text.matchAll(/(20\d\d)[年.\/-](\d{1,2})[月.\/-](\d{1,2})/g)].map(([,y,m,d])=>[y,m.padStart(2,"0"),d.padStart(2,"0")].join("-"));
+ by("start").value=dates[0]||"";by("end").value=dates[1]||dates[0]||"";
+ const found=Object.entries(venues).flatMap(([city,set])=>Object.keys(set).filter(v=>text.includes(v)).map(v=>[city,v])).sort((a,b)=>b[1].length-a[1].length)[0];
+ by("city").value=found?.[0]||(text.includes("大理")?"dl":"bj");options();
+ if(found)by("venue").value=found[1];
+ by("message").textContent="请查原文核对。没有年份的日期和未定位的场馆需补全。";
+}
+by("parse").onclick=parse;by("clear").onclick=()=>{by("paste").value="";by("form").reset();options();by("message").textContent=""};
+by("city").onchange=options;by("filter").onchange=listing;listing();options();
+by("form").onsubmit=ev=>{
+ ev.preventDefault();
+ const item=Object.fromEntries(["title","url","start","end","city","venue","kind","price","desc"].map(k=>[k,by(k).value.trim()]));
+ const u=new URL(item.url);
+ if(u.protocol!=="https:"||u.username||!/(^|\.)(mp\.weixin\.qq\.com|douyin\.com|xiaohongshu\.com|xhslink\.com)$/.test(u.hostname)||item.start>item.end||!item.title||!item.desc){by("saved").textContent="请检查平台链接、内容及起止日期";return}
+ item.reviewed=true;queue.set(JSON.stringify([item.url,item.title,item.start,item.venue]),JSON.stringify(item));
+ by("saved").textContent="待导出 "+queue.size+" 项 · 已加入 "+item.title;
+};
+by("save").onclick=()=>{
+ if(!queue.size){by("message").textContent="请先核实一项活动";by("editor").scrollIntoView();return}
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([[...queue.values()].join("\n")+"\n"],{type:"application/x-ndjson"}));a.download="events-"+Date.now()+".jsonl";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+}
+</script></html>
